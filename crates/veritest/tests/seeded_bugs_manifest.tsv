@@ -1,0 +1,11 @@
+case_id	category	variant	ground_truth	detector	description
+state_machine_counter_clean	state-machine-invariant-regression	clean	clean	model_check	saturating counter keeps value <= 3
+state_machine_counter_buggy	state-machine-invariant-regression	buggy	buggy	model_check	unbounded increment violates value <= 3 at depth 4
+privilege_intersection_clean	privilege-intersection-bypass	clean	clean	model_check	effective permissions always recomputed as subject & object
+privilege_intersection_buggy	privilege-intersection-bypass	buggy	buggy	model_check	stale effective permissions bypass subject/object intersection
+integer_overflow_clean	integer-overflow	clean	clean	property	checked u8 addition matches checked_add on all inputs
+integer_overflow_buggy	integer-overflow	buggy	buggy	property	wrapping u8 addition silently overflows instead of returning None
+off_by_one_clean	off-by-one	clean	clean	property	prefix count over 0..n yields exactly n elements
+off_by_one_buggy	off-by-one	buggy	buggy	property	prefix count over 0..=n yields n + 1 elements
+serialization_roundtrip_clean	serialization-round-trip	clean	clean	property	frame codec round-trips every generated record
+serialization_roundtrip_buggy	serialization-round-trip	buggy	buggy	property	codec masks high bit of record id and breaks round-trip

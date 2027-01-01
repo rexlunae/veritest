@@ -1,0 +1,18 @@
+[package]
+name = "veritest"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Deterministic property-based testing, structural shrinking, and finite-state model checking with zero external dependencies"
+
+[lib]
+name = "veritest"
+path = "src/lib.rs"
+
+[dependencies]
+veritest-macros = { version = "0.1.0", path = "../veritest-macros" }

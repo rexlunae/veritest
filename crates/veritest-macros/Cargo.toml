@@ -1,0 +1,16 @@
+[package]
+name = "veritest-macros"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Proc macros for veritest: #[property], #[model_check], and #[derive(Arbitrary)]"
+
+[lib]
+name = "veritest_macros"
+proc-macro = true
+path = "src/lib.rs"
