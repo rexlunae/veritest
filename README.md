@@ -84,11 +84,22 @@ Export `VERITEST_SEED` (decimal or `0x`-prefixed hex, optional `_` separators) t
 VERITEST_SEED=0x00000000c0ffee02 cargo test my_failing_test
 ```
 
-## Scope & Limitations
+## Benefits & Trade-offs
 
-- `#[property]`, `#[model_check]`, and `#[derive(Arbitrary)]` support non-generic functions and types (no generic parameters or `where` clauses).
-- Panic capture during shrinking and invariant checks requires `panic = "unwind"` (the default for `cargo test`).
-- Default container/recursion bounds are `MAX_VEC_LEN = 8`, `MAX_STRING_LEN = 16`, and `MAX_DEPTH = 4`.
+`veritest` is not just a smaller `proptest` — it combines type-driven property testing with bounded BFS model checking while keeping the dependency graph empty.
+
+### When `veritest` shines
+
+- **Property testing + model checking in one crate**: `#[model_check]` explores finite state machines breadth-first to guarantee a shortest failing action trace, with fail-closed `inconclusive` bounds.
+- **Minimal footprint**: 2 crates (`veritest`, `veritest-macros`) and 0 external dependencies (vs. ~39 transitive crates for `proptest`), giving fast cold compiles, easy auditing, and zero version conflicts in multi-workspace or `no_std` repos.
+- **Plain-Rust ergonomics**: Annotate ordinary typed functions with `#[property]` and derive `Arbitrary` without a separate derive crate or strategy DSL; preserved source spans point failures at the exact line.
+- **Zero-entropy reproducibility**: SplitMix64 replay with `VERITEST_SEED=0x...` produces identical runs locally and in CI without managing regression files.
+
+### Trade-offs (when `proptest` is a better fit)
+
+- **Constrained / dependent inputs**: `proptest`'s `Strategy` combinators (`prop_flat_map`, numeric ranges, regex generators) generate only valid inputs and preserve invariants while shrinking. `veritest` is purely type-driven (`Arbitrary`), so constrained domains need newtypes or construction inside the test body.
+- **Macros & bounds**: `#[property]`, `#[model_check]`, and `#[derive(Arbitrary)]` do not support generic functions/types or `where` clauses, and container/recursion caps are fixed constants (`MAX_VEC_LEN = 8`, `MAX_STRING_LEN = 16`, `MAX_DEPTH = 4`).
+- **Persistence & unwind**: Failures are not auto-saved to regression files, and panic capture during shrinking/invariants requires `panic = "unwind"` (the default for `cargo test`).
 
 ## License
 
