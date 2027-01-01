@@ -2,13 +2,16 @@
 
 Deterministic property-based testing, structural shrinking, and finite-state model checking for Rust with **zero external dependencies**.
 
-## Why `veritest`?
+## Why add `veritest` alongside `#[test]`?
 
-- **Zero external dependencies**: Just 2 crates (`veritest` and `veritest-macros`) — no `syn`, `quote`, `rand`, or `regex-syntax` in your dev-dependency graph. Keeps compile times tiny and builds easy to audit.
-- **Deterministic replay**: Driven purely by a SplitMix64 PRNG with no OS entropy. Every failure prints `VERITEST_SEED=0x...` so you can reproduce it verbatim on any machine.
-- **Minimal counterexamples**: `#[property]` shrinks failing inputs greedily toward a minimal witness; `#[model_check]` uses breadth-first search (BFS) to report the shortest failing action trace from `init`.
-- **Fail-closed bounds**: When `#[model_check]` exhausts `max_states` or `max_depth`, it fails loudly as `inconclusive` instead of silently reporting a pass.
-- **Preserved source spans**: Proc macros splice original token streams directly, so assertion and invariant failures point at the exact line in your test.
+`veritest` does not replace Rust's built-in test framework — it **extends** it. Both `#[property]` and `#[model_check]` expand to plain `#[test]` functions, so `cargo test`, test name filters, IDE run buttons, and CI pipelines all keep working unchanged.
+
+Example-based `#[test]` functions are great for checking known scenarios, but they only test the cases you thought to write. Adding `veritest` covers the gaps:
+
+- **Test invariants instead of guessing edge cases**: Hand-written `#[test]` cases easily miss boundary inputs. `#[property]` checks invariants (round-trips, idempotence, ordering, no-panic guarantees) across hundreds of boundary-biased generated inputs (`0`, `1`, `MIN`, `MAX`, `NaN`/`±inf`, empty and multi-byte Unicode strings, and nested collections).
+- **Catch multi-step state-machine bugs**: Bugs that only trigger after a specific sequence of operations (queue wrap-around, cache eviction, protocol transitions, interleaved edits) are hard to anticipate by hand. `#[model_check]` exhaustively explores finite state spaces via breadth-first search (BFS) to report the **shortest failing action trace** from `init`, and fails closed as `inconclusive` when `max_states` or `max_depth` is hit instead of silently passing.
+- **Minimal counterexamples with exact deterministic replay**: Driven by a SplitMix64 PRNG with no OS entropy, `#[property]` shrinks failing inputs greedily toward a minimal witness, preserves original source spans so panics point at the exact assertion line, and prints `VERITEST_SEED=0x...` to reproduce failures verbatim on any machine.
+- **Practically free to adopt**: Just 2 crates (`veritest` and `veritest-macros`) and **zero external dependencies** — no `syn`, `quote`, `rand`, or `regex-syntax`, no custom test runner, and no regression files. Keeps compile times tiny and builds easy to audit.
 
 ## Installation
 
@@ -96,7 +99,7 @@ All helpers ship with **zero extra dependencies**:
 
 ## Benefits & Trade-offs
 
-`veritest` is not just a smaller `proptest` — it combines type-driven property testing with bounded BFS model checking while keeping the dependency graph empty.
+Compared with heavier property-testing crates like `proptest`, `veritest` combines type-driven property testing with bounded BFS model checking while keeping the dependency graph empty.
 
 ### When `veritest` shines
 
