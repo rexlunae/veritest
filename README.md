@@ -2,13 +2,16 @@
 
 Deterministic property-based testing, structural shrinking, and finite-state model checking for Rust with **zero external dependencies**.
 
-## Why `veritest`?
+## Why add `veritest` alongside `#[test]`?
 
-- **Zero external dependencies**: Just 2 crates (`veritest` and `veritest-macros`) — no `syn`, `quote`, `rand`, or `regex-syntax` in your dev-dependency graph. Keeps compile times tiny and builds easy to audit.
-- **Deterministic replay**: Driven purely by a SplitMix64 PRNG with no OS entropy. Every failure prints `VERITEST_SEED=0x...` so you can reproduce it verbatim on any machine.
-- **Minimal counterexamples**: `#[property]` shrinks failing inputs greedily toward a minimal witness; `#[model_check]` uses breadth-first search (BFS) to report the shortest failing action trace from `init`.
-- **Fail-closed bounds**: When `#[model_check]` exhausts `max_states` or `max_depth`, it fails loudly as `inconclusive` instead of silently reporting a pass.
-- **Preserved source spans**: Proc macros splice original token streams directly, so assertion and invariant failures point at the exact line in your test.
+`veritest` does not replace Rust's built-in test framework — it **extends** it. Both `#[property]` and `#[model_check]` expand to plain `#[test]` functions, so `cargo test`, test name filters, IDE run buttons, and CI pipelines all keep working unchanged.
+
+Example-based `#[test]` functions are great for checking known scenarios, but they only test the cases you thought to write. Adding `veritest` covers the gaps:
+
+- **Test invariants instead of guessing edge cases**: Hand-written `#[test]` cases easily miss boundary inputs. `#[property]` checks invariants (round-trips, idempotence, ordering, no-panic guarantees) across hundreds of boundary-biased generated inputs (`0`, `1`, `MIN`, `MAX`, `NaN`/`±inf`, empty and multi-byte Unicode strings, and nested collections).
+- **Catch multi-step state-machine bugs**: Bugs that only trigger after a specific sequence of operations (queue wrap-around, cache eviction, protocol transitions, interleaved edits) are hard to anticipate by hand. `#[model_check]` exhaustively explores finite state spaces via breadth-first search (BFS) to report the **shortest failing action trace** from `init`, and fails closed as `inconclusive` when `max_states` or `max_depth` is hit instead of silently passing.
+- **Minimal counterexamples with exact deterministic replay**: Driven by a SplitMix64 PRNG with no OS entropy, `#[property]` shrinks failing inputs greedily toward a minimal witness, preserves original source spans so panics point at the exact assertion line, and prints `VERITEST_SEED=0x...` to reproduce failures verbatim on any machine.
+- **Practically free to adopt**: Just 2 crates (`veritest` and `veritest-macros`) and **zero external dependencies** — no `syn`, `quote`, `rand`, or `regex-syntax`, no custom test runner, and no regression files. Keeps compile times tiny and builds easy to audit.
 
 ## Installation
 
@@ -84,21 +87,31 @@ Export `VERITEST_SEED` (decimal or `0x`-prefixed hex, optional `_` separators) t
 VERITEST_SEED=0x00000000c0ffee02 cargo test my_failing_test
 ```
 
+## Built-in Generators & Helpers
+
+All helpers ship with **zero extra dependencies**:
+
+- **Constrained wrappers**: `NonEmpty<T>`, `NonEmptyString`, `UnicodeString`, `InRange<const MIN: i64, const MAX: i64>`, `InRangeU<const MIN: u64, const MAX: u64>`, `FiniteF32`, and `FiniteF64` — invariants hold during both generation and shrinking.
+- **Additional stdlib types**: `Box<T>`, `[T; N]`, `BTreeSet<T>`, `BTreeMap<K, V>`, `NonZeroU*` / `NonZeroI*`, `f32`, and `f64` (edge-biased with `NaN`, `±inf`, `-0.0`).
+- **Precondition filtering (`assume!`)**: `veritest::assume!(cond)` skips invalid inputs during generation and excludes them during shrinking (failing loudly if too many inputs are rejected).
+- **Per-test size & depth knobs**: `#[property(cases = 128, seed = 0x42, max_len = 32, max_depth = 6)]`, plus `VERITEST_CASES=<n>` alongside `VERITEST_SEED=0x...`.
+- **Generics & recursive enums**: `#[derive(Arbitrary)]` supports generic type/const parameters (including bounds and `where` clauses) and terminates cleanly on `Box<Self>`-recursive enums by picking leaf variants when `depth == 0`.
+
 ## Benefits & Trade-offs
 
-`veritest` is not just a smaller `proptest` — it combines type-driven property testing with bounded BFS model checking while keeping the dependency graph empty.
+Compared with heavier property-testing crates like `proptest`, `veritest` combines type-driven property testing with bounded BFS model checking while keeping the dependency graph empty.
 
 ### When `veritest` shines
 
 - **Property testing + model checking in one crate**: `#[model_check]` explores finite state machines breadth-first to guarantee a shortest failing action trace, with fail-closed `inconclusive` bounds.
 - **Minimal footprint**: 2 crates (`veritest`, `veritest-macros`) and 0 external dependencies (vs. ~39 transitive crates for `proptest`), giving fast cold compiles, easy auditing, and zero version conflicts in multi-workspace or `no_std` repos.
-- **Plain-Rust ergonomics**: Annotate ordinary typed functions with `#[property]` and derive `Arbitrary` without a separate derive crate or strategy DSL; preserved source spans point failures at the exact line.
-- **Zero-entropy reproducibility**: SplitMix64 replay with `VERITEST_SEED=0x...` produces identical runs locally and in CI without managing regression files.
+- **Plain-Rust ergonomics**: Annotate ordinary typed functions with `#[property]` and derive `Arbitrary` (including generic types and `Box<Self>`-recursive enums) without a separate derive crate or strategy DSL; preserved source spans point failures at the exact line.
+- **Zero-entropy reproducibility**: SplitMix64 replay with `VERITEST_SEED=0x...` and `VERITEST_CASES=...` produces identical runs locally and in CI without managing regression files.
 
 ### Trade-offs (when `proptest` is a better fit)
 
-- **Constrained / dependent inputs**: `proptest`'s `Strategy` combinators (`prop_flat_map`, numeric ranges, regex generators) generate only valid inputs and preserve invariants while shrinking. `veritest` is purely type-driven (`Arbitrary`), so constrained domains need newtypes or construction inside the test body.
-- **Macros & bounds**: `#[property]`, `#[model_check]`, and `#[derive(Arbitrary)]` do not support generic functions/types or `where` clauses, and container/recursion caps are fixed constants (`MAX_VEC_LEN = 8`, `MAX_STRING_LEN = 16`, `MAX_DEPTH = 4`).
+- **Complex dependent strategies**: `proptest`'s `Strategy` combinators (`prop_flat_map`, regex string generators) construct arbitrary dependent shapes without rejection sampling. `veritest` covers common constraints via wrapper types (`NonEmpty`, `InRange`, `FiniteF64`, etc.) and `assume!`.
+- **Macro scope**: `#[property]` and `#[model_check]` themselves remain non-generic functions (though `#[derive(Arbitrary)]` supports generic/const-generic structs and enums).
 - **Persistence & unwind**: Failures are not auto-saved to regression files, and panic capture during shrinking/invariants requires `panic = "unwind"` (the default for `cargo test`).
 
 ## License
