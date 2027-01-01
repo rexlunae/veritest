@@ -7,12 +7,16 @@ use crate::parse::{
 struct PropertyArgs {
     cases: u32,
     seed: u64,
+    max_len: Option<usize>,
+    max_depth: Option<usize>,
 }
 
 fn parse_args(input: TokenStream) -> Result<PropertyArgs, String> {
     let tokens: Vec<TokenTree> = input.into_iter().collect();
     let mut cases: Option<u32> = None;
     let mut seed: Option<u64> = None;
+    let mut max_len: Option<usize> = None;
+    let mut max_depth: Option<usize> = None;
     for part in split_commas(&tokens) {
         if part.len() != 3 {
             return Err(format!(
@@ -64,9 +68,27 @@ fn parse_args(input: TokenStream) -> Result<PropertyArgs, String> {
                     .map_err(|_| "`seed` must fit in u64".to_string())?;
                 seed = Some(v);
             }
+            "max_len" => {
+                if max_len.is_some() {
+                    return Err("duplicate `max_len` argument".to_string());
+                }
+                let v: usize = value
+                    .try_into()
+                    .map_err(|_| "`max_len` must fit in usize".to_string())?;
+                max_len = Some(v);
+            }
+            "max_depth" => {
+                if max_depth.is_some() {
+                    return Err("duplicate `max_depth` argument".to_string());
+                }
+                let v: usize = value
+                    .try_into()
+                    .map_err(|_| "`max_depth` must fit in usize".to_string())?;
+                max_depth = Some(v);
+            }
             other => {
                 return Err(format!(
-                    "unknown #[property] argument `{other}`; supported keys are `cases` and `seed`"
+                    "unknown #[property] argument `{other}`; supported keys are `cases`, `seed`, `max_len`, and `max_depth`"
                 ))
             }
         }
@@ -74,6 +96,8 @@ fn parse_args(input: TokenStream) -> Result<PropertyArgs, String> {
     Ok(PropertyArgs {
         cases: cases.unwrap_or(256),
         seed: seed.unwrap_or(0),
+        max_len,
+        max_depth,
     })
 }
 
@@ -129,6 +153,7 @@ fn parse_params(group: &Group) -> Result<Vec<Param>, String> {
     }
     Ok(params)
 }
+
 pub fn expand_property(args: TokenStream, item: TokenStream) -> Result<TokenStream, String> {
     let args = parse_args(args)?;
     let tokens: Vec<TokenTree> = item.into_iter().collect();
@@ -228,12 +253,39 @@ pub fn expand_property(args: TokenStream, item: TokenStream) -> Result<TokenStre
     let mut code = String::new();
     code.push_str("#[test]\n");
     code.push_str(&format!("fn {name}() {{\n"));
-    code.push_str("    ::veritest::run_property(\n");
-    code.push_str("        ::core::concat!(::core::module_path!(), \"::\", ::core::stringify!(");
-    code.push_str(&name);
-    code.push_str(")),\n");
-    code.push_str(&format!("        {}u32,\n", args.cases));
-    code.push_str(&format!("        {}u64,\n", args.seed));
+    if args.max_len.is_some() || args.max_depth.is_some() {
+        let max_vec_expr = args.max_len.map_or_else(
+            || "::veritest::MAX_VEC_LEN".to_string(),
+            |v| format!("{v}usize"),
+        );
+        let max_str_expr = args.max_len.map_or_else(
+            || "::veritest::MAX_STRING_LEN".to_string(),
+            |v| format!("{v}usize"),
+        );
+        let max_depth_expr = args.max_depth.map_or_else(
+            || "::veritest::MAX_DEPTH".to_string(),
+            |v| format!("{v}usize"),
+        );
+        code.push_str("    ::veritest::run_property_with_config(\n");
+        code.push_str(
+            "        ::core::concat!(::core::module_path!(), \"::\", ::core::stringify!(",
+        );
+        code.push_str(&name);
+        code.push_str(")),\n");
+        code.push_str(&format!(
+            "        ::veritest::PropertyConfig {{ cases: {}u32, seed: {}u64, max_vec_len: {max_vec_expr}, max_string_len: {max_str_expr}, max_depth: {max_depth_expr} }},\n",
+            args.cases, args.seed
+        ));
+    } else {
+        code.push_str("    ::veritest::run_property(\n");
+        code.push_str(
+            "        ::core::concat!(::core::module_path!(), \"::\", ::core::stringify!(",
+        );
+        code.push_str(&name);
+        code.push_str(")),\n");
+        code.push_str(&format!("        {}u32,\n", args.cases));
+        code.push_str(&format!("        {}u64,\n", args.seed));
+    }
     match params.len() {
         0 => {
             code.push_str("        |(): ()| { __VERITEST_BODY__ },\n");
@@ -258,8 +310,6 @@ pub fn expand_property(args: TokenStream, item: TokenStream) -> Result<TokenStre
     let scaffold: TokenStream = code
         .parse()
         .map_err(|_| "failed to construct #[property] expansion".to_string())?;
-    // Splice the original body tokens directly so their spans survive; the
-    // assertion/panic location then points at the original source line.
     let spliced = splice_placeholder(scaffold, "__VERITEST_BODY__", &body_stream);
     let mut out: TokenStream = preserved_attrs.into_iter().collect();
     out.extend(spliced);

@@ -87,6 +87,8 @@ fn is_simple_named_type(name: &str) -> bool {
             | "i64"
             | "i128"
             | "isize"
+            | "f32"
+            | "f64"
             | "char"
             | "String"
     )
@@ -95,7 +97,6 @@ fn is_simple_named_type(name: &str) -> bool {
 fn unsupported_primitive(name: &str) -> Option<&'static str> {
     match name {
         "str" => Some("unsized type `str` is not supported; use `String` instead"),
-        "f32" | "f64" => Some("floating-point types are not supported by #[property]"),
         "dyn" | "impl" | "fn" | "unsafe" | "extern" => Some("this type syntax is not supported"),
         _ => None,
     }
@@ -117,7 +118,36 @@ fn has_top_level_comma(tokens: &[TokenTree]) -> bool {
     false
 }
 
-fn validate_named_path(tokens: &[TokenTree]) -> Result<(), String> {
+fn validate_generic_arg(arg: &[TokenTree]) -> Result<(), String> {
+    if arg.is_empty() {
+        return Err("missing generic argument".to_string());
+    }
+    // Const generic literals (including negative integers like `-10`).
+    if let [TokenTree::Literal(_)] = arg {
+        return Ok(());
+    }
+    if let [TokenTree::Punct(p), TokenTree::Literal(_)] = arg {
+        if p.as_char() == '-' {
+            return Ok(());
+        }
+    }
+    // Braced const expression `{ ... }`.
+    if let [TokenTree::Group(g)] = arg {
+        if g.delimiter() == Delimiter::Brace {
+            return Ok(());
+        }
+    }
+    // Const bool literals.
+    if let [TokenTree::Ident(id)] = arg {
+        let s = id.to_string();
+        if s == "true" || s == "false" {
+            return Ok(());
+        }
+    }
+    validate_type(arg)
+}
+
+fn validate_path_with_optional_generics(tokens: &[TokenTree]) -> Result<(), String> {
     let mut i = 0;
     loop {
         match tokens.get(i) {
@@ -128,49 +158,85 @@ fn validate_named_path(tokens: &[TokenTree]) -> Result<(), String> {
         if i == tokens.len() {
             return Ok(());
         }
+        if is_punct(&tokens[i], '<') {
+            let mut depth = 0i32;
+            let mut close = None;
+            for (j, tt) in tokens.iter().enumerate().skip(i) {
+                if is_punct(tt, '<') {
+                    depth += 1;
+                } else if is_punct(tt, '>') {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(j);
+                        break;
+                    }
+                }
+            }
+            let close = close.ok_or_else(|| {
+                format!(
+                    "unbalanced generic arguments in `{}`",
+                    tokens_to_string(tokens)
+                )
+            })?;
+            let args = split_commas(&tokens[i + 1..close]);
+            if args.is_empty() || args.iter().any(|a| a.is_empty()) {
+                return Err(format!(
+                    "missing generic argument in `{}`",
+                    tokens_to_string(tokens)
+                ));
+            }
+            for arg in &args {
+                validate_generic_arg(arg)?;
+            }
+            i = close + 1;
+            if i == tokens.len() {
+                return Ok(());
+            }
+        }
         let double_colon = matches!(tokens.get(i), Some(TokenTree::Punct(p)) if p.as_char() == ':')
             && matches!(tokens.get(i + 1), Some(TokenTree::Punct(p)) if p.as_char() == ':');
         if double_colon {
             i += 2;
         } else {
             return Err(format!(
-                "unsupported type syntax `{}`; generic user-defined types are not supported",
+                "unsupported type syntax `{}`",
                 tokens_to_string(tokens)
             ));
         }
     }
 }
-fn parse_generic_args(tokens: &[TokenTree], name: &str) -> Result<Vec<Vec<TokenTree>>, String> {
-    if tokens.len() < 3 || !is_punct(&tokens[1], '<') {
-        return Err(format!(
-            "type `{name}` requires explicit generic arguments, for example `{name}<...>`"
-        ));
-    }
-    let mut depth = 0i32;
-    let mut close = None;
-    for (i, tt) in tokens.iter().enumerate().skip(1) {
+
+fn validate_array_group(g: &Group) -> Result<(), String> {
+    let inner: Vec<TokenTree> = g.stream().into_iter().collect();
+    let mut angle = 0i32;
+    let mut semi = None;
+    for (idx, tt) in inner.iter().enumerate() {
         if is_punct(tt, '<') {
-            depth += 1;
+            angle += 1;
         } else if is_punct(tt, '>') {
-            depth -= 1;
-            if depth == 0 {
-                close = Some(i);
-                break;
+            if angle > 0 {
+                angle -= 1;
             }
+        } else if is_punct(tt, ';') && angle == 0 {
+            semi = Some(idx);
+            break;
         }
     }
-    let close = close.ok_or_else(|| format!("unbalanced generic arguments in `{name}<...>`"))?;
-    if close != tokens.len() - 1 {
+    let Some(semi) = semi else {
         return Err(format!(
-            "unsupported type `{}`; generic user-defined types are not supported",
-            tokens_to_string(tokens)
+            "slice type `[{}]` is not supported; use `Vec<T>` or fixed-size array `[T; N]`",
+            tokens_to_string(&inner)
+        ));
+    };
+    let elem = &inner[..semi];
+    let len = &inner[semi + 1..];
+    if len.is_empty() {
+        return Err(format!(
+            "missing array length in `[{}]`",
+            tokens_to_string(&inner)
         ));
     }
-    let args = split_commas(&tokens[2..close]);
-    if args.is_empty() || args.iter().any(|a| a.is_empty()) {
-        return Err(format!("missing generic argument in `{name}<...>`"));
-    }
-    Ok(args)
+    validate_type(elem)
 }
 
 pub fn validate_type(tokens: &[TokenTree]) -> Result<(), String> {
@@ -188,6 +254,9 @@ pub fn validate_type(tokens: &[TokenTree]) -> Result<(), String> {
                 tokens_to_string(tokens)
             )),
             '\'' => Err("lifetime-parameterized types are not supported".to_string()),
+            ':' if tokens.len() > 2 && is_punct(&tokens[1], ':') => {
+                validate_path_with_optional_generics(&tokens[2..])
+            }
             _ => Err(format!("unsupported type `{}`", tokens_to_string(tokens))),
         },
         TokenTree::Literal(_) => Err(format!("unsupported type `{}`", tokens_to_string(tokens))),
@@ -200,57 +269,21 @@ pub fn validate_type(tokens: &[TokenTree]) -> Result<(), String> {
             }
             match g.delimiter() {
                 Delimiter::Parenthesis => validate_tuple_group(g),
-                Delimiter::Bracket => Err(format!(
-                    "array/slice type `{}` is not supported; use `Vec<T>` instead",
-                    tokens_to_string(tokens)
-                )),
+                Delimiter::Bracket => validate_array_group(g),
                 _ => Err(format!("unsupported type `{}`", tokens_to_string(tokens))),
             }
         }
         TokenTree::Ident(id) => {
-            let name = id.to_string();
-            if tokens.len() > 1 && is_punct(&tokens[1], '<') {
-                return match name.as_str() {
-                    "Option" => {
-                        let args = parse_generic_args(tokens, "Option")?;
-                        if args.len() != 1 {
-                            return Err("`Option<T>` takes exactly one type argument".to_string());
-                        }
-                        validate_type(&args[0])
-                    }
-                    "Result" => {
-                        let args = parse_generic_args(tokens, "Result")?;
-                        if args.len() != 2 {
-                            return Err(
-                                "`Result<T, E>` takes exactly two type arguments".to_string()
-                            );
-                        }
-                        validate_type(&args[0])?;
-                        validate_type(&args[1])
-                    }
-                    "Vec" => {
-                        let args = parse_generic_args(tokens, "Vec")?;
-                        if args.len() != 1 {
-                            return Err("`Vec<T>` takes exactly one type argument".to_string());
-                        }
-                        validate_type(&args[0])
-                    }
-                    _ => Err(format!(
-                        "generic type `{}` is not supported by #[property]; supported containers are `Option<T>`, `Result<T, E>`, and `Vec<T>`",
-                        tokens_to_string(tokens)
-                    )),
-                };
-            }
             if tokens.len() == 1 {
+                let name = id.to_string();
                 if let Some(reason) = unsupported_primitive(&name) {
                     return Err(format!("unsupported parameter type `{name}`: {reason}"));
                 }
                 if is_simple_named_type(&name) {
                     return Ok(());
                 }
-                return validate_named_path(tokens);
             }
-            validate_named_path(tokens)
+            validate_path_with_optional_generics(tokens)
         }
     }
 }

@@ -84,6 +84,16 @@ Export `VERITEST_SEED` (decimal or `0x`-prefixed hex, optional `_` separators) t
 VERITEST_SEED=0x00000000c0ffee02 cargo test my_failing_test
 ```
 
+## Built-in Generators & Helpers
+
+All helpers ship with **zero extra dependencies**:
+
+- **Constrained wrappers**: `NonEmpty<T>`, `NonEmptyString`, `UnicodeString`, `InRange<const MIN: i64, const MAX: i64>`, `InRangeU<const MIN: u64, const MAX: u64>`, `FiniteF32`, and `FiniteF64` — invariants hold during both generation and shrinking.
+- **Additional stdlib types**: `Box<T>`, `[T; N]`, `BTreeSet<T>`, `BTreeMap<K, V>`, `NonZeroU*` / `NonZeroI*`, `f32`, and `f64` (edge-biased with `NaN`, `±inf`, `-0.0`).
+- **Precondition filtering (`assume!`)**: `veritest::assume!(cond)` skips invalid inputs during generation and excludes them during shrinking (failing loudly if too many inputs are rejected).
+- **Per-test size & depth knobs**: `#[property(cases = 128, seed = 0x42, max_len = 32, max_depth = 6)]`, plus `VERITEST_CASES=<n>` alongside `VERITEST_SEED=0x...`.
+- **Generics & recursive enums**: `#[derive(Arbitrary)]` supports generic type/const parameters (including bounds and `where` clauses) and terminates cleanly on `Box<Self>`-recursive enums by picking leaf variants when `depth == 0`.
+
 ## Benefits & Trade-offs
 
 `veritest` is not just a smaller `proptest` — it combines type-driven property testing with bounded BFS model checking while keeping the dependency graph empty.
@@ -92,13 +102,13 @@ VERITEST_SEED=0x00000000c0ffee02 cargo test my_failing_test
 
 - **Property testing + model checking in one crate**: `#[model_check]` explores finite state machines breadth-first to guarantee a shortest failing action trace, with fail-closed `inconclusive` bounds.
 - **Minimal footprint**: 2 crates (`veritest`, `veritest-macros`) and 0 external dependencies (vs. ~39 transitive crates for `proptest`), giving fast cold compiles, easy auditing, and zero version conflicts in multi-workspace or `no_std` repos.
-- **Plain-Rust ergonomics**: Annotate ordinary typed functions with `#[property]` and derive `Arbitrary` without a separate derive crate or strategy DSL; preserved source spans point failures at the exact line.
-- **Zero-entropy reproducibility**: SplitMix64 replay with `VERITEST_SEED=0x...` produces identical runs locally and in CI without managing regression files.
+- **Plain-Rust ergonomics**: Annotate ordinary typed functions with `#[property]` and derive `Arbitrary` (including generic types and `Box<Self>`-recursive enums) without a separate derive crate or strategy DSL; preserved source spans point failures at the exact line.
+- **Zero-entropy reproducibility**: SplitMix64 replay with `VERITEST_SEED=0x...` and `VERITEST_CASES=...` produces identical runs locally and in CI without managing regression files.
 
 ### Trade-offs (when `proptest` is a better fit)
 
-- **Constrained / dependent inputs**: `proptest`'s `Strategy` combinators (`prop_flat_map`, numeric ranges, regex generators) generate only valid inputs and preserve invariants while shrinking. `veritest` is purely type-driven (`Arbitrary`), so constrained domains need newtypes or construction inside the test body.
-- **Macros & bounds**: `#[property]`, `#[model_check]`, and `#[derive(Arbitrary)]` do not support generic functions/types or `where` clauses, and container/recursion caps are fixed constants (`MAX_VEC_LEN = 8`, `MAX_STRING_LEN = 16`, `MAX_DEPTH = 4`).
+- **Complex dependent strategies**: `proptest`'s `Strategy` combinators (`prop_flat_map`, regex string generators) construct arbitrary dependent shapes without rejection sampling. `veritest` covers common constraints via wrapper types (`NonEmpty`, `InRange`, `FiniteF64`, etc.) and `assume!`.
+- **Macro scope**: `#[property]` and `#[model_check]` themselves remain non-generic functions (though `#[derive(Arbitrary)]` supports generic/const-generic structs and enums).
 - **Persistence & unwind**: Failures are not auto-saved to regression files, and panic capture during shrinking/invariants requires `panic = "unwind"` (the default for `cargo test`).
 
 ## License

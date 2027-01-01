@@ -86,13 +86,30 @@ mod model_check;
 mod rng;
 mod runner;
 
-pub use arbitrary::{Arbitrary, MAX_DEPTH, MAX_STRING_LEN, MAX_VEC_LEN};
+/// Skips the current `#[property]` input when `$cond` is false, both during
+/// generation and during shrinking.
+#[macro_export]
+macro_rules! assume {
+    ($cond:expr $(,)?) => {
+        if !($cond) {
+            $crate::reject_assumption();
+        }
+    };
+}
+
+pub use arbitrary::{
+    Arbitrary, FiniteF32, FiniteF64, GenConfig, InRange, InRangeU, NonEmpty, NonEmptyString,
+    UnicodeString, MAX_DEPTH, MAX_STRING_LEN, MAX_VEC_LEN,
+};
 pub use model_check::{
     check_model, render_model_failure, render_model_limit, run_model_check, ModelCheckConfig,
     ModelFailure, ModelLimit, ModelLimitKind, ModelOutcome, DEFAULT_MAX_DEPTH, DEFAULT_MAX_STATES,
 };
 pub use rng::{parse_seed, resolve_seed, Rng};
-pub use runner::{check_property, render_failure, run_property, Failure};
+pub use runner::{
+    check_property, check_property_with_config, reject_assumption, render_failure, resolve_cases,
+    run_property, run_property_with_config, Failure, PropertyConfig,
+};
 pub use veritest_macros::{model_check, property, Arbitrary};
 
 #[cfg(test)]
