@@ -3,12 +3,14 @@ name = "veritest-macros"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+authors.workspace = true
 license.workspace = true
 repository.workspace = true
+documentation = "https://docs.rs/veritest-macros"
 readme.workspace = true
 keywords.workspace = true
-categories.workspace = true
-description = "Proc macros for veritest: #[property], #[model_check], and #[derive(Arbitrary)]"
+categories = ["development-tools::testing", "development-tools::procedural-macro-helpers"]
+description = "Zero-dependency proc macros for veritest: #[property], #[model_check], and #[derive(Arbitrary)]"
 
 [lib]
 name = "veritest_macros"
