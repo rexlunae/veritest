@@ -310,3 +310,26 @@ fn validate_tuple_group(g: &Group) -> Result<(), String> {
     }
     Ok(())
 }
+
+pub(crate) fn splice_placeholder(
+    stream: TokenStream,
+    placeholder: &str,
+    replacement: &TokenStream,
+) -> TokenStream {
+    let mut out: Vec<TokenTree> = Vec::new();
+    for tt in stream {
+        match tt {
+            TokenTree::Ident(ref ident) if ident.to_string() == placeholder => {
+                out.extend(replacement.clone());
+            }
+            TokenTree::Group(group) => {
+                let inner = splice_placeholder(group.stream(), placeholder, replacement);
+                let mut spliced = Group::new(group.delimiter(), inner);
+                spliced.set_span(group.span());
+                out.push(TokenTree::Group(spliced));
+            }
+            other => out.push(other),
+        }
+    }
+    out.into_iter().collect()
+}

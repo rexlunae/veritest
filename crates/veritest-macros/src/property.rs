@@ -1,7 +1,8 @@
 use proc_macro::{Delimiter, Group, TokenStream, TokenTree};
 
 use crate::parse::{
-    expect_ident, is_punct, parse_int_literal, split_commas, tokens_to_string, validate_type,
+    expect_ident, is_punct, parse_int_literal, splice_placeholder, split_commas, tokens_to_string,
+    validate_type,
 };
 
 struct PropertyArgs {
@@ -314,27 +315,4 @@ pub fn expand_property(args: TokenStream, item: TokenStream) -> Result<TokenStre
     let mut out: TokenStream = preserved_attrs.into_iter().collect();
     out.extend(spliced);
     Ok(out)
-}
-
-pub(crate) fn splice_placeholder(
-    stream: TokenStream,
-    placeholder: &str,
-    replacement: &TokenStream,
-) -> TokenStream {
-    let mut out: Vec<TokenTree> = Vec::new();
-    for tt in stream {
-        match tt {
-            TokenTree::Ident(ref ident) if ident.to_string() == placeholder => {
-                out.extend(replacement.clone());
-            }
-            TokenTree::Group(group) => {
-                let inner = splice_placeholder(group.stream(), placeholder, replacement);
-                let mut spliced = Group::new(group.delimiter(), inner);
-                spliced.set_span(group.span());
-                out.push(TokenTree::Group(spliced));
-            }
-            other => out.push(other),
-        }
-    }
-    out.into_iter().collect()
 }

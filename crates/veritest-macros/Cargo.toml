@@ -10,7 +10,11 @@ documentation = "https://docs.rs/veritest-macros"
 readme.workspace = true
 keywords.workspace = true
 categories = ["development-tools::testing", "development-tools::procedural-macro-helpers"]
-description = "Zero-dependency proc macros for veritest: #[property], #[model_check], and #[derive(Arbitrary)]"
+description = "Zero-dependency proc macros for veritest: #[property], #[model_check], #[derive(Arbitrary)], and contracts (#[requires], #[ensures], #[invariant])"
+
+[features]
+default = []
+always-check-contracts = []
 
 [lib]
 name = "veritest_macros"

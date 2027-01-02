@@ -10,11 +10,16 @@ documentation = "https://docs.rs/veritest"
 readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
-description = "Deterministic property-based testing, structural shrinking, and finite-state model checking with zero external dependencies"
+description = "Deterministic property-based testing, structural shrinking, finite-state model checking, and no_std contracts with zero external dependencies"
+
+[features]
+default = ["std"]
+std = []
+always-check-contracts = ["veritest-macros/always-check-contracts"]
 
 [lib]
 name = "veritest"
 path = "src/lib.rs"
 
 [dependencies]
-veritest-macros = { version = "0.1.0", path = "../veritest-macros" }
+veritest-macros = { version = "0.1.1", path = "../veritest-macros" }

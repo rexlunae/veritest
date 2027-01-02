@@ -1,8 +1,24 @@
-//! Deterministic property-based testing, structural shrinking, and finite-state
-//! model checking for Rust with **zero external dependencies**.
+//! Deterministic property-based testing, structural shrinking, finite-state
+//! model checking, and `no_std` Design-by-Contract macros for Rust with
+//! **zero external dependencies**.
 //!
-//! `veritest` exposes three opt-in verification primitives re-exported from
-//! this crate (you only need `veritest` in `[dev-dependencies]`):
+//! `veritest` exposes two families of primitives (you only need `veritest` in
+//! `[dependencies]` with `default-features = false` for `no_std` contracts, or
+//! in `[dev-dependencies]` for `std` testing):
+//!
+//! ## Contracts (available in both `std` and `no_std`)
+//!
+//! - [`requires`] — precondition asserted on function entry.
+//! - [`ensures`] — postcondition asserted on function exit, with optional
+//!   `|ret|` / `|ret: &T|` return binding and `old(expr)` entry snapshots.
+//! - [`invariant`] — invariant asserted on both entry and exit of a function
+//!   or every `&self` / `&mut self` method in an `impl` block.
+//!
+//! By default, contract checks are compiled in under `cfg(any(test, debug_assertions))`
+//! and compile out in release builds. Enable the `always-check-contracts`
+//! feature to enforce contracts unconditionally.
+//!
+//! ## Testing & Model Checking (requires default `std` feature)
 //!
 //! - [`property`] — runs a test function over deterministic pseudo-random
 //!   inputs generated via [`Arbitrary`], shrinking the first counterexample to
@@ -28,6 +44,8 @@
 //! ## Property Testing & Structural Shrinking
 //!
 //! ```
+//! # #[cfg(feature = "std")]
+//! # {
 //! use veritest::{check_property, Arbitrary};
 //!
 //! #[derive(Clone, Debug, PartialEq, Eq, Arbitrary)]
@@ -42,11 +60,14 @@
 //! .expect("expected counterexample");
 //!
 //! assert_eq!(u16::from(failure.minimal.left) + u16::from(failure.minimal.right), 120);
+//! # }
 //! ```
 //!
 //! ## Finite-State Model Checking
 //!
 //! ```
+//! # #[cfg(feature = "std")]
+//! # {
 //! use veritest::{check_model, ModelCheckConfig, ModelOutcome};
 //!
 //! #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -79,15 +100,23 @@
 //!     ModelOutcome::Failed(f) => assert_eq!(f.trace, vec![Action::Inc; 3]),
 //!     other => panic!("expected failure, got {other:?}"),
 //! }
+//! # }
 //! ```
 
+#![cfg_attr(not(feature = "std"), no_std)]
+
+#[cfg(feature = "std")]
 mod arbitrary;
+#[cfg(feature = "std")]
 mod model_check;
+#[cfg(feature = "std")]
 mod rng;
+#[cfg(feature = "std")]
 mod runner;
 
 /// Skips the current `#[property]` input when `$cond` is false, both during
 /// generation and during shrinking.
+#[cfg(feature = "std")]
 #[macro_export]
 macro_rules! assume {
     ($cond:expr $(,)?) => {
@@ -97,20 +126,27 @@ macro_rules! assume {
     };
 }
 
+pub use veritest_macros::{ensures, invariant, requires};
+
+#[cfg(feature = "std")]
 pub use arbitrary::{
     Arbitrary, FiniteF32, FiniteF64, GenConfig, InRange, InRangeU, NonEmpty, NonEmptyString,
     UnicodeString, MAX_DEPTH, MAX_STRING_LEN, MAX_VEC_LEN,
 };
+#[cfg(feature = "std")]
 pub use model_check::{
     check_model, render_model_failure, render_model_limit, run_model_check, ModelCheckConfig,
     ModelFailure, ModelLimit, ModelLimitKind, ModelOutcome, DEFAULT_MAX_DEPTH, DEFAULT_MAX_STATES,
 };
+#[cfg(feature = "std")]
 pub use rng::{parse_seed, resolve_seed, Rng};
+#[cfg(feature = "std")]
 pub use runner::{
     check_property, check_property_with_config, reject_assumption, render_failure, resolve_cases,
     run_property, run_property_with_config, Failure, PropertyConfig,
 };
+#[cfg(feature = "std")]
 pub use veritest_macros::{model_check, property, Arbitrary};
 
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 mod tests;

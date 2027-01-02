@@ -1,9 +1,11 @@
 //! Proc macros for veritest verification harnesses: `#[property]`,
-//! `#[model_check]`, and `#[derive(Arbitrary)]`. Token parsing is std-only (no
-//! syn/quote).
+//! `#[model_check]`, `#[derive(Arbitrary)]`, and `no_std` Design-by-Contract
+//! attributes (`#[requires]`, `#[ensures]`, `#[invariant]`). Token parsing is
+//! std-only (no syn/quote).
 
 extern crate proc_macro;
 
+mod contracts;
 mod derive;
 mod model_check;
 mod parse;
@@ -45,5 +47,45 @@ pub fn derive_arbitrary(item: TokenStream) -> TokenStream {
             .parse()
             .unwrap_or_else(|_| parse::error_ts("#[derive(Arbitrary)] generated invalid tokens")),
         Err(message) => parse::error_ts(&format!("#[derive(Arbitrary)] error: {message}")),
+    }
+}
+
+/// Checks a precondition on function entry using `core::assert!`.
+///
+/// By default the check runs under `cfg(any(test, debug_assertions))` and
+/// compiles out in release builds. Enable the `always-check-contracts` feature
+/// to keep checks active unconditionally.
+#[proc_macro_attribute]
+pub fn requires(attr: TokenStream, item: TokenStream) -> TokenStream {
+    match contracts::expand_contract(contracts::ContractKind::Requires, attr, item) {
+        Ok(tokens) => tokens,
+        Err(message) => parse::error_ts(&format!("#[requires] error: {message}")),
+    }
+}
+
+/// Checks a postcondition on function exit using `core::assert!`.
+///
+/// Supports `#[ensures(|ret| cond)]`, `#[ensures(|ret: &T| cond)]`, and
+/// `#[ensures(cond)]` (without a return binding), as well as `old(expr)` entry
+/// snapshots. By default the check runs under `cfg(any(test, debug_assertions))`
+/// and compiles out in release builds.
+#[proc_macro_attribute]
+pub fn ensures(attr: TokenStream, item: TokenStream) -> TokenStream {
+    match contracts::expand_contract(contracts::ContractKind::Ensures, attr, item) {
+        Ok(tokens) => tokens,
+        Err(message) => parse::error_ts(&format!("#[ensures] error: {message}")),
+    }
+}
+
+/// Checks an invariant on both entry and exit of a function, or of every
+/// `&self` / `&mut self` method inside an `impl` block.
+///
+/// By default the check runs under `cfg(any(test, debug_assertions))` and
+/// compiles out in release builds.
+#[proc_macro_attribute]
+pub fn invariant(attr: TokenStream, item: TokenStream) -> TokenStream {
+    match contracts::expand_contract(contracts::ContractKind::Invariant, attr, item) {
+        Ok(tokens) => tokens,
+        Err(message) => parse::error_ts(&format!("#[invariant] error: {message}")),
     }
 }

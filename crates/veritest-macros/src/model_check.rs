@@ -1,7 +1,7 @@
 use proc_macro::{Delimiter, Group, Ident, Punct, Spacing, Span, TokenStream, TokenTree};
 
+use crate::parse::splice_placeholder;
 use crate::parse::{expect_ident, is_punct, parse_int_literal, split_commas, tokens_to_string};
-use crate::property::splice_placeholder;
 
 struct ModelCheckArgs {
     max_states: usize,

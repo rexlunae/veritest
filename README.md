@@ -1,6 +1,6 @@
 # veritest
 
-Deterministic property-based testing, structural shrinking, and finite-state model checking for Rust with **zero external dependencies**.
+Deterministic property-based testing, structural shrinking, finite-state model checking, and `no_std` contracts for Rust with **zero external dependencies**.
 
 ## Why add `veritest` alongside `#[test]`?
 
@@ -22,9 +22,48 @@ Add `veritest` as a dev-dependency (it re-exports `#[property]`, `#[model_check]
 veritest = "0.1"
 ```
 
+For `no_std` contract annotations in library code, disable default features:
+
+```toml
+[dependencies]
+veritest = { version = "0.1", default-features = false }
+```
+
 Requires Rust **1.82+** (`std::panic::PanicHookInfo`).
 
 ## Quick Start
+
+### Contracts (`#[requires]`, `#[ensures]`, `#[invariant]`)
+
+Contract macros work in both `std` and `no_std` crates, preserve `const fn`/`async fn`/`unsafe fn`/generics/`where` clauses, and compile out in release builds (checked under `cfg(any(test, debug_assertions))`, or unconditionally with the `always-check-contracts` feature):
+
+```rust
+use veritest::{ensures, invariant, requires};
+
+struct BoundedCounter {
+    value: u32,
+    max: u32,
+}
+
+#[invariant(self.value <= self.max)]
+impl BoundedCounter {
+    #[ensures(|ret| if *ret { self.value == old(self.value) + 1 } else { self.value == old(self.value) })]
+    pub fn inc(&mut self) -> bool {
+        if self.value < self.max {
+            self.value += 1;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+#[requires(divisor != 0)]
+#[ensures(|ret: &i32| *ret * divisor <= dividend)]
+pub const fn checked_div(dividend: i32, divisor: i32) -> i32 {
+    dividend / divisor
+}
+```
 
 ### Property Testing (`#[property]` + `#[derive(Arbitrary)]`)
 
